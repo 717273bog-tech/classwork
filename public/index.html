@@ -1,0 +1,1191 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Дедлайн в 8:00 — Онлайн</title>
+<style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { overflow: hidden; background: #000; font-family: 'Courier New', monospace; }
+    #canvas { display: block; }
+    #overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 10; }
+    #hud { position: absolute; top: 20px; left: 20px; color: #fff; font-size: 16px; text-shadow: 2px 2px 4px rgba(0,0,0,.8); }
+    #hud div { margin-bottom: 8px; background: rgba(0,0,0,.5); padding: 8px 12px; border-radius: 6px; }
+    #crosshair { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 30px; height: 30px; border: 3px solid rgba(255,255,255,.7); border-radius: 50%; }
+    #crosshair::before, #crosshair::after { content: ''; position: absolute; background: rgba(255,255,255,.7); }
+    #crosshair::before { width: 3px; height: 10px; top: -12px; left: 50%; transform: translateX(-50%); }
+    #crosshair::after { width: 10px; height: 3px; left: -12px; top: 50%; transform: translateY(-50%); }
+    #crosshair.target { border-color: #e74c3c; box-shadow: 0 0 15px #e74c3c; }
+    #crosshair.target.my-desk { border-color: #2ecc71; box-shadow: 0 0 15px #2ecc71; }
+    #crosshair.target.my-desk::before, #crosshair.target.my-desk::after { background: #2ecc71; }
+    #crosshair.target.other-player { border-color: #9b59b6; box-shadow: 0 0 15px #9b59b6; }
+    #crosshair.target.other-player::before, #crosshair.target.other-player::after { background: #9b59b6; }
+    #crosshair.target.door { border-color: #9b59b6; box-shadow: 0 0 15px #9b59b6; }
+    #crosshair.target.door::before, #crosshair.target.door::after { background: #9b59b6; }
+    #crosshair.target::before, #crosshair.target::after { background: #e74c3c; }
+    #target-info { position: absolute; bottom: 100px; left: 50%; transform: translateX(-50%); color: #fff; font-size: 18px; font-weight: bold; background: rgba(0,0,0,.7); padding: 12px 20px; border-radius: 8px; text-align: center; display: none; }
+    #target-info.show { display: block; }
+    #target-info .progress-bar { width: 200px; height: 8px; background: #555; border-radius: 4px; margin-top: 6px; overflow: hidden; }
+    #target-info .progress-fill { height: 100%; background: linear-gradient(90deg,#f1c40f,#e74c3c); transition: width .2s; }
+    #message { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #fff; font-size: 32px; font-weight: bold; background: rgba(0,0,0,.8); padding: 20px 40px; border-radius: 12px; text-align: center; display: none; }
+    #message.show { display: block; animation: pop .5s; }
+    @keyframes pop { 0% { transform: translate(-50%, -50%) scale(0); } 60% { transform: translate(-50%, -50%) scale(1.2); } 100% { transform: translate(-50%, -50%) scale(1); } }
+    #action-hint { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); color: #fff; font-size: 14px; background: rgba(0,0,0,.7); padding: 10px 16px; border-radius: 8px; display: none; text-align: center; }
+    #action-hint.show { display: block; }
+    #action-hint kbd { background: #34495e; padding: 2px 8px; border-radius: 4px; font-family: inherit; font-weight: bold; margin: 0 2px; }
+    #location-indicator { position: absolute; top: 20px; right: 20px; color: #fff; font-size: 18px; font-weight: bold; background: rgba(0,0,0,.6); padding: 10px 16px; border-radius: 8px; }
+    #net-status { position: absolute; top: 70px; right: 20px; color: #fff; font-size: 12px; background: rgba(0,0,0,.6); padding: 6px 12px; border-radius: 6px; }
+    #menu, #online-menu { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,.85); z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; overflow-y: auto; padding: 20px; }
+    #menu h1, #online-menu h1 { font-size: 48px; color: #f1c40f; margin-bottom: 20px; }
+    #menu p, #online-menu p { font-size: 18px; margin-bottom: 10px; max-width: 600px; text-align: center; }
+    #menu button, #online-menu button { background: #27ae60; color: #fff; border: none; padding: 16px 40px; font-size: 20px; font-family: inherit; border-radius: 8px; cursor: pointer; margin-top: 10px; box-shadow: 0 6px 0 #1e8449; min-width: 300px; }
+    #menu button.student-btn, #online-menu button.student-btn { background: #3498db; box-shadow: 0 6px 0 #2471a3; }
+    #menu button.online-btn { background: #9b59b6; box-shadow: 0 6px 0 #713b8a; }
+    #menu button.small, #online-menu button.small { padding: 10px 20px; font-size: 16px; min-width: 200px; }
+    #menu button:active, #online-menu button:active { transform: translateY(4px); box-shadow: 0 2px 0 #1e8449; }
+    #menu .controls { margin-top: 20px; font-size: 14px; opacity: .8; text-align: left; line-height: 1.8; background: rgba(0,0,0,.3); padding: 15px 20px; border-radius: 8px; }
+    #menu .controls kbd { background: #34495e; padding: 2px 8px; border-radius: 4px; font-family: inherit; font-weight: bold; }
+    #menu input { background: #34495e; border: 2px solid #7f8c8d; color: #fff; padding: 10px 14px; font-size: 16px; font-family: inherit; border-radius: 6px; margin: 10px 0; width: 300px; text-align: center; letter-spacing: 2px; }
+    .room-id { background: #2c3e50; padding: 14px 20px; border-radius: 8px; font-size: 24px; font-weight: bold; color: #f1c40f; letter-spacing: 3px; margin: 10px 0; border: 2px dashed #f1c40f; }
+    .status { color: #f39c12; font-size: 14px; margin: 10px 0; min-height: 20px; }
+    .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<!-- ГЛАВНОЕ МЕНЮ -->
+<div id="menu">
+    <h1>📝 Дедлайн в 8:00</h1>
+    <p>Выбери режим!</p>
+    <button onclick="startGame('teacher')">👨‍🏫 За УЧИТЕЛЯ (локально)<small style="display:block;font-size:14px;margin-top:4px;opacity:.8;">Один игрок, AI-ученики</small></button>
+    <button class="student-btn" onclick="startGame('student')">🎒 За УЧЕНИКА (локально)<small style="display:block;font-size:14px;margin-top:4px;opacity:.8;">Один игрок, AI-учитель</small></button>
+    <button class="online-btn" onclick="showOnlineMenu()">🌐 ОНЛАЙН МУЛЬТИПЛЕЕР<small style="display:block;font-size:14px;margin-top:4px;opacity:.8;">Играй с другом через интернет!</small></button>
+    <div class="controls">
+        <strong>Управление:</strong><br>
+        <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> — ходить<br>
+        <kbd>←</kbd><kbd>→</kbd> — поворот • <kbd>↑</kbd><kbd>↓</kbd> — наклон<br>
+        <kbd>Enter</kbd> — действие • <kbd>E</kbd> — есть • <kbd>Y</kbd> — ютуб<br>
+        <kbd>Мышь</kbd> — смотреть (кликни для захвата)
+    </div>
+</div>
+
+<!-- ОНЛАЙН МЕНЮ -->
+<div id="online-menu" class="hidden">
+    <h1 style="color:#9b59b6;">🌐 Онлайн мультиплеер</h1>
+    <p>Один создаёт комнату, другой подключается по ID</p>
+    <button onclick="createRoom()">🏠 Создать комнату<small style="display:block;font-size:14px;margin-top:4px;opacity:.8;">Будешь учителем</small></button>
+    <button class="student-btn" onclick="showJoinForm()">🚪 Войти в комнату<small style="display:block;font-size:14px;margin-top:4px;opacity:.8;">Будешь учеником</small></button>
+    <div id="room-info" class="hidden" style="text-align:center;margin-top:20px;">
+        <p>Твой ID комнаты:</p>
+        <div class="room-id" id="roomIdDisplay">—</div>
+        <p style="font-size:14px;opacity:.8;">Отправь этот ID другу!</p>
+        <div class="status" id="hostStatus">Ожидание подключения...</div>
+    </div>
+    <div id="join-form" class="hidden" style="text-align:center;margin-top:20px;">
+        <p>Введи ID комнаты:</p>
+        <input type="text" id="joinIdInput" placeholder="ВСТАВЬ ID СЮДА" maxlength="20">
+        <br>
+        <button class="small" onclick="joinRoom()">🔗 Подключиться</button>
+        <div class="status" id="joinStatus"></div>
+    </div>
+    <button class="small" style="background:#7f8c8d;box-shadow:0 4px 0 #576574;margin-top:20px;" onclick="hideOnlineMenu()">← Назад</button>
+</div>
+
+<canvas id="canvas"></canvas>
+
+<!-- HUD -->
+<div id="overlay">
+    <div id="location-indicator">🏫 Класс</div>
+    <div id="net-status" class="hidden">🌐 <span id="netStatusText">—</span></div>
+    <div id="hud">
+        <div id="hud-role">👨‍🏫 Учитель</div>
+        <div>⏱️ Время: <span id="timeText">90</span> с</div>
+        <div id="hud-main">🎯 Поймано: <span id="mainText1">0</span> / <span id="mainText2">0</span></div>
+        <div id="hud-extra">👀 Смотрят: <span id="extraText">0</span></div>
+        <div id="hud-action" class="hidden">🎬 Действие: <span id="actionText">—</span></div>
+    </div>
+    <div id="crosshair"></div>
+    <div id="target-info">
+        <div id="target-name">Ученик</div>
+        <div class="progress-bar"><div class="progress-fill" id="target-progress"></div></div>
+        <div style="font-size:12px;margin-top:4px;opacity:.8;" id="target-hint">Enter — поймать!</div>
+    </div>
+    <div id="action-hint">
+        <div>📝 <kbd>Enter</kbd> списывать • 🍔 <kbd>E</kbd> есть • 📺 <kbd>Y</kbd> ютуб</div>
+    </div>
+    <div id="message"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ==========================================
+// ===== СЕТЬ (WebSocket для Railway) =====
+// ==========================================
+let socket = null;
+let isHost = false;
+let isOnline = false;
+let myRoomId = null;
+let remoteState = null;
+let lastSentTime = 0;
+const SEND_INTERVAL = 50;
+
+function showOnlineMenu() {
+    document.getElementById('menu').classList.add('hidden');
+    document.getElementById('online-menu').classList.remove('hidden');
+}
+function hideOnlineMenu() {
+    document.getElementById('online-menu').classList.add('hidden');
+    document.getElementById('menu').classList.remove('hidden');
+    document.getElementById('room-info').classList.add('hidden');
+    document.getElementById('join-form').classList.add('hidden');
+    if (socket) { socket.close(); socket = null; }
+    isOnline = false;
+    document.getElementById('net-status').classList.add('hidden');
+}
+
+function connectSocket() {
+    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return new WebSocket(`${protocol}//${location.host}`);
+}
+
+function createRoom() {
+    document.getElementById('room-info').classList.remove('hidden');
+    document.getElementById('hostStatus').textContent = '⏳ Подключение к серверу...';
+    
+    socket = connectSocket();
+    
+    socket.onopen = () => {
+        isHost = true;
+        socket.send(JSON.stringify({ type: 'create' }));
+    };
+    
+    socket.onmessage = (e) => {
+        const data = JSON.parse(e.data);
+        if (data.type === 'created') {
+            myRoomId = data.roomId;
+            document.getElementById('roomIdDisplay').textContent = myRoomId;
+            document.getElementById('hostStatus').textContent = '✅ Ожидание игрока...';
+        } else if (data.type === 'player_joined') {
+            document.getElementById('hostStatus').textContent = '✅ Игрок подключился! Запуск...';
+            setTimeout(() => startOnlineGame(), 1000);
+        } else if (data.type === 'remote_state') {
+            remoteState = data.state;
+        } else if (data.type === 'player_left') {
+            showMessage('🔌 Друг отключился!', '#e74c3c');
+            setTimeout(() => {
+                gameActive = false;
+                hideOnlineMenu();
+            }, 2000);
+        }
+    };
+    
+    socket.onerror = () => {
+        document.getElementById('hostStatus').textContent = '❌ Ошибка подключения';
+    };
+}
+
+function showJoinForm() {
+    document.getElementById('join-form').classList.remove('hidden');
+}
+
+function joinRoom() {
+    const roomId = document.getElementById('joinIdInput').value.trim();
+    if (!roomId) {
+        document.getElementById('joinStatus').textContent = '❌ Введи ID!';
+        return;
+    }
+    
+    document.getElementById('joinStatus').textContent = '⏳ Подключение...';
+    
+    socket = connectSocket();
+    
+    socket.onopen = () => {
+        isHost = false;
+        socket.send(JSON.stringify({ type: 'join', roomId: roomId }));
+    };
+    
+    socket.onmessage = (e) => {
+        const data = JSON.parse(e.data);
+        if (data.type === 'joined') {
+            myRoomId = data.roomId;
+            document.getElementById('joinStatus').textContent = '✅ Подключено! Запуск...';
+            setTimeout(() => startOnlineGame(), 1000);
+        } else if (data.type === 'error') {
+            document.getElementById('joinStatus').textContent = '❌ ' + data.message;
+        } else if (data.type === 'remote_state') {
+            remoteState = data.state;
+        } else if (data.type === 'player_left') {
+            showMessage('🔌 Друг отключился!', '#e74c3c');
+            setTimeout(() => {
+                gameActive = false;
+                hideOnlineMenu();
+            }, 2000);
+        }
+    };
+    
+    socket.onerror = () => {
+        document.getElementById('joinStatus').textContent = '❌ Ошибка подключения';
+    };
+}
+
+function sendState(state) {
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    const now = performance.now();
+    if (now - lastSentTime < SEND_INTERVAL) return;
+    lastSentTime = now;
+    try {
+        socket.send(JSON.stringify({ type: 'state', state: state }));
+    } catch(e) {}
+}
+
+function sendGameEvent(event) {
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    try {
+        socket.send(JSON.stringify({ type: 'game_event', event: event }));
+    } catch(e) {}
+}
+
+function startOnlineGame() {
+    document.getElementById('online-menu').classList.add('hidden');
+    document.getElementById('net-status').classList.remove('hidden');
+    document.getElementById('netStatusText').textContent = '🟢 Подключено';
+    isOnline = true;
+    if (isHost) startGame('teacher', true);
+    else startGame('student', true);
+}
+
+// ==========================================
+// ===== НАСТРОЙКИ ИГРЫ =====
+// ==========================================
+const GAME_TIME = 90;
+const CHEAT_SPEED = 10;
+const WATCH_DOT = 0.85;
+const WATCH_DISTANCE = 8;
+const WIN_PERCENT = 0.5;
+const TEACHER_DESK_POS = { x: 0, z: -6 };
+const MY_DESK_POS = { x: 5, z: 0 };
+
+// ==========================================
+// ===== THREE.JS СЦЕНА =====
+// ==========================================
+const canvas = document.getElementById('canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87ceeb);
+scene.fog = new THREE.Fog(0x87ceeb, 15, 40);
+
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
+camera.position.set(0, 1.6, 8);
+scene.add(camera);
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+const sun = new THREE.DirectionalLight(0xffffff, 0.8);
+sun.position.set(5, 10, 5);
+scene.add(sun);
+
+const LOCATIONS = { CLASSROOM: 'classroom', CORRIDOR: 'corridor' };
+let currentLocation = LOCATIONS.CLASSROOM;
+
+const classroomObjects = new THREE.Group();
+const corridorObjects = new THREE.Group();
+scene.add(classroomObjects);
+scene.add(corridorObjects);
+corridorObjects.visible = false;
+
+// ===== КЛАСС =====
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 16), new THREE.MeshStandardMaterial({ color: 0x8b6f47 }));
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+classroomObjects.add(floor);
+
+const wallMat = new THREE.MeshStandardMaterial({ color: 0xd4c9a8 });
+const backWallLeft = new THREE.Mesh(new THREE.BoxGeometry(8, 4, 0.2), wallMat);
+backWallLeft.position.set(-6, 2, 8);
+classroomObjects.add(backWallLeft);
+const backWallRight = new THREE.Mesh(new THREE.BoxGeometry(8, 4, 0.2), wallMat);
+backWallRight.position.set(6, 2, 8);
+classroomObjects.add(backWallRight);
+const backWallTop = new THREE.Mesh(new THREE.BoxGeometry(4, 1.5, 0.2), wallMat);
+backWallTop.position.set(0, 3.25, 8);
+classroomObjects.add(backWallTop);
+const frontWall = new THREE.Mesh(new THREE.BoxGeometry(20, 4, 0.2), wallMat);
+frontWall.position.set(0, 2, -8);
+classroomObjects.add(frontWall);
+const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.2, 4, 16), wallMat);
+leftWall.position.set(-10, 2, 0);
+classroomObjects.add(leftWall);
+const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.2, 4, 16), wallMat);
+rightWall.position.set(10, 2, 0);
+classroomObjects.add(rightWall);
+
+const blackboard = new THREE.Mesh(new THREE.BoxGeometry(8, 2.5, 0.1), new THREE.MeshStandardMaterial({ color: 0x1b5e20 }));
+blackboard.position.set(0, 2, -7.9);
+classroomObjects.add(blackboard);
+
+// ===== КОРИДОР =====
+const corridorFloor = new THREE.Mesh(new THREE.PlaneGeometry(8, 30), new THREE.MeshStandardMaterial({ color: 0x9e9e9e }));
+corridorFloor.rotation.x = -Math.PI / 2;
+corridorObjects.add(corridorFloor);
+const cWallMat = new THREE.MeshStandardMaterial({ color: 0xbdbdbd });
+const cLeft = new THREE.Mesh(new THREE.BoxGeometry(0.2, 4, 30), cWallMat);
+cLeft.position.set(-4, 2, 0);
+corridorObjects.add(cLeft);
+const cRight = new THREE.Mesh(new THREE.BoxGeometry(0.2, 4, 30), cWallMat);
+cRight.position.set(4, 2, 0);
+corridorObjects.add(cRight);
+const cFront = new THREE.Mesh(new THREE.BoxGeometry(8, 4, 0.2), cWallMat);
+cFront.position.set(0, 2, -15);
+corridorObjects.add(cFront);
+const cBack = new THREE.Mesh(new THREE.BoxGeometry(8, 4, 0.2), cWallMat);
+cBack.position.set(0, 2, 15);
+corridorObjects.add(cBack);
+
+for (let i = -12; i <= 12; i += 3) {
+    const locker = new THREE.Mesh(new THREE.BoxGeometry(0.8, 2, 0.6), new THREE.MeshStandardMaterial({ color: 0x42a5f5 }));
+    locker.position.set(3.5, 1, i);
+    corridorObjects.add(locker);
+}
+
+// ===== ДВЕРИ =====
+const doors = [];
+const doorToCorridor = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.3, 0.1), new THREE.MeshStandardMaterial({ color: 0x8d6e63 }));
+doorToCorridor.position.set(0, 1.15, 8.1);
+classroomObjects.add(doorToCorridor);
+doors.push({ mesh: doorToCorridor, position: new THREE.Vector3(0, 0, 8), targetLocation: LOCATIONS.CORRIDOR, spawnPosition: new THREE.Vector3(0, 1.6, -8), spawnYaw: 0, label: '🚪 В коридор' });
+
+const doorToClass = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.3, 0.1), new THREE.MeshStandardMaterial({ color: 0x8d6e63 }));
+doorToClass.position.set(0, 1.15, -10.1);
+corridorObjects.add(doorToClass);
+doors.push({ mesh: doorToClass, position: new THREE.Vector3(0, 0, -10), targetLocation: LOCATIONS.CLASSROOM, spawnPosition: new THREE.Vector3(0, 1.6, 7), spawnYaw: Math.PI, label: '🚪 В класс' });
+
+// ===== ПАРТЫ И УЧЕНИКИ =====
+const studentPositions = [
+    { x: -5, z: -3 }, { x: -2, z: -3 }, { x: 2, z: -3 }, { x: 5, z: -3 },
+    { x: -5, z: 0 },  { x: -2, z: 0 },  { x: 2, z: 0 }
+];
+const studentNames = ['Вася','Петя','Маша','Даша','Коля','Оля','Саша'];
+
+function createDesk(x, z, isMy = false) {
+    const g = new THREE.Group();
+    const top = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.1, 1), new THREE.MeshStandardMaterial({ 
+        color: isMy ? 0x2ecc71 : 0x6d4c41,
+        emissive: isMy ? 0x27ae60 : 0x000000,
+        emissiveIntensity: isMy ? 0.3 : 0
+    }));
+    top.position.y = 0.8;
+    g.add(top);
+    const legGeo = new THREE.BoxGeometry(0.1, 0.8, 0.1);
+    const legMat = new THREE.MeshStandardMaterial({ color: 0x3e2723 });
+    [[-0.8, -0.4], [0.8, -0.4], [-0.8, 0.4], [0.8, 0.4]].forEach(([lx, lz]) => {
+        const leg = new THREE.Mesh(legGeo, legMat);
+        leg.position.set(lx, 0.4, lz);
+        g.add(leg);
+    });
+    if (isMy) {
+        const sign = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.3, 0.05), new THREE.MeshStandardMaterial({ color: 0xf1c40f }));
+        sign.position.set(0, 1.1, 0.5);
+        g.add(sign);
+    }
+    g.position.set(x, 0, z);
+    classroomObjects.add(g);
+    return g;
+}
+
+function createStudentModel(x, z, name, color = 0x3498db) {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.8, 0.5), new THREE.MeshStandardMaterial({ color }));
+    body.position.y = 1.2;
+    g.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 16), new THREE.MeshStandardMaterial({ color: 0xffdbac }));
+    head.position.y = 1.85;
+    g.add(head);
+    const notebook = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.05, 0.4), new THREE.MeshStandardMaterial({ 
+        color: 0xffffff, emissive: 0xffeb3b, emissiveIntensity: 0.8
+    }));
+    notebook.position.set(0, 0.85, 0.3);
+    notebook.visible = false;
+    g.add(notebook);
+    const alertSphere = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), new THREE.MeshBasicMaterial({ color: 0xe74c3c }));
+    alertSphere.position.y = 2.4;
+    alertSphere.visible = false;
+    g.add(alertSphere);
+    g.position.set(x, 0, z);
+    classroomObjects.add(g);
+    return { group: g, body, head, notebook, alertSphere, name };
+}
+
+// ===== МОДЕЛЬ ДРУГОГО ИГРОКА =====
+let otherPlayerModel = null;
+let otherSandwich = null;
+let otherPhone = null;
+let otherNotebook = null;
+
+function createOtherPlayerModel(isTeacher) {
+    const g = new THREE.Group();
+    const color = isTeacher ? 0x2c3e50 : 0x3498db;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.8, 0.5), new THREE.MeshStandardMaterial({ color }));
+    body.position.y = 1.2;
+    g.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 16), new THREE.MeshStandardMaterial({ color: 0xffdbac }));
+    head.position.y = 1.85;
+    g.add(head);
+    
+    const nameTag = new THREE.Mesh(new THREE.BoxGeometry(1, 0.2, 0.05), new THREE.MeshBasicMaterial({ 
+        color: isTeacher ? 0xe67e22 : 0x3498db 
+    }));
+    nameTag.position.y = 2.3;
+    g.add(nameTag);
+    
+    otherSandwich = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.15, 0.18), new THREE.MeshStandardMaterial({ color: 0xd4a574 }));
+    otherSandwich.position.set(0.3, 1.2, -0.1);
+    otherSandwich.visible = false;
+    g.add(otherSandwich);
+    
+    otherPhone = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.22, 0.02), new THREE.MeshBasicMaterial({ color: 0xff0000 }));
+    otherPhone.position.set(-0.3, 1.2, -0.1);
+    otherPhone.visible = false;
+    g.add(otherPhone);
+    
+    otherNotebook = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.02, 0.28), new THREE.MeshStandardMaterial({ 
+        color: 0xffffff, emissive: 0xffeb3b, emissiveIntensity: 0.5 
+    }));
+    otherNotebook.position.set(0, 1.0, -0.2);
+    otherNotebook.visible = false;
+    g.add(otherNotebook);
+    
+    g.position.set(0, 0, 0);
+    classroomObjects.add(g);
+    return g;
+}
+
+// ===== РУКИ ИГРОКА =====
+const hands = new THREE.Group();
+camera.add(hands);
+
+const sandwich = new THREE.Group();
+const breadMat = new THREE.MeshStandardMaterial({ color: 0xd4a574 });
+const filling = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.04, 0.16), new THREE.MeshStandardMaterial({ color: 0xff6b6b }));
+filling.position.y = 0.04;
+const lettuce = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.02, 0.17), new THREE.MeshStandardMaterial({ color: 0x7cb342 }));
+lettuce.position.y = 0.07;
+const bread1 = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.05, 0.18), breadMat);
+const bread2 = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.05, 0.18), breadMat);
+bread2.position.y = 0.10;
+sandwich.add(bread1, filling, lettuce, bread2);
+sandwich.position.set(0.35, -0.35, -0.55);
+sandwich.visible = false;
+hands.add(sandwich);
+
+const phone = new THREE.Group();
+const phoneBody = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.22, 0.02), new THREE.MeshStandardMaterial({ color: 0x1a1a1a }));
+const phoneScreen = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.19, 0.021), new THREE.MeshBasicMaterial({ color: 0xff0000 }));
+phoneScreen.position.z = 0.001;
+phone.add(phoneBody, phoneScreen);
+phone.position.set(-0.35, -0.35, -0.55);
+phone.rotation.x = -0.3;
+phone.visible = false;
+hands.add(phone);
+
+const myNotebook = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.02, 0.28), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffeb3b, emissiveIntensity: 0.3 }));
+myNotebook.position.set(0, -0.4, -0.55);
+myNotebook.visible = false;
+hands.add(myNotebook);
+
+const ACTIONS = { NONE: 'none', COPY: 'copy', EAT: 'eat', YOUTUBE: 'youtube' };
+let playerAction = ACTIONS.NONE;
+let actionAnimTime = 0;
+
+function setPlayerAction(action) {
+    playerAction = action;
+    sandwich.visible = action === ACTIONS.EAT;
+    phone.visible = action === ACTIONS.YOUTUBE;
+    myNotebook.visible = action === ACTIONS.COPY;
+    
+    const hudAction = document.getElementById('hud-action');
+    const actionText = document.getElementById('actionText');
+    if (action === ACTIONS.NONE) {
+        hudAction.classList.add('hidden');
+    } else {
+        hudAction.classList.remove('hidden');
+        const labels = { copy: '📝 Списываю', eat: '🍔 Ем', youtube: '📺 Ютуб' };
+        actionText.textContent = labels[action];
+    }
+}
+
+let audioCtx = null;
+function beep(freq = 440, dur = 0.1, type = 'square', vol = 0.1) {
+    try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type; osc.frequency.value = freq;
+        gain.gain.value = vol;
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start();
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+        osc.stop(audioCtx.currentTime + dur);
+    } catch(e) {}
+}
+
+// ===== УПРАВЛЕНИЕ =====
+const keys = {};
+let yaw = 0, pitch = 0;
+let isLocked = false;
+const TURN_SPEED = 2.5;
+
+document.addEventListener('keydown', e => {
+    keys[e.code] = true;
+    if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','Enter'].includes(e.code)) e.preventDefault();
+    if (!gameActive) return;
+    if (e.code === 'Enter') handleEnter();
+    if (e.code === 'KeyE' && gameMode === 'student') handleEat();
+    if (e.code === 'KeyY' && gameMode === 'student') handleYoutube();
+});
+document.addEventListener('keyup', e => keys[e.code] = false);
+
+canvas.addEventListener('click', () => { if (gameActive) canvas.requestPointerLock(); });
+document.addEventListener('pointerlockchange', () => { isLocked = document.pointerLockElement === canvas; });
+document.addEventListener('mousemove', e => {
+    if (!isLocked) return;
+    yaw -= e.movementX * 0.002;
+    pitch -= e.movementY * 0.002;
+    pitch = Math.max(-Math.PI/2 + 0.1, Math.min(Math.PI/2 - 0.1, pitch));
+});
+
+function showMessage(text, color) {
+    const msg = document.getElementById('message');
+    msg.textContent = text;
+    msg.style.color = color || '#fff';
+    msg.classList.add('show');
+    setTimeout(() => msg.classList.remove('show'), 1500);
+}
+
+// ===== СОСТОЯНИЕ ИГРЫ =====
+let gameMode = 'teacher';
+let gameActive = false;
+let gameTime = GAME_TIME;
+let caughtCount = 0;
+let lastTime = 0;
+
+const students = [];
+let currentTarget = null;
+let currentDoor = null;
+const raycaster = new THREE.Raycaster();
+
+let myProgress = 0;
+let mySuspicion = 0;
+let isAtMyDesk = false;
+let isAtTeacherDesk = false;
+let teacherNPC = null;
+
+function handleEnter() {
+    if (currentDoor) {
+        changeLocation(currentDoor.targetLocation, currentDoor.spawnPosition, currentDoor.spawnYaw);
+        return;
+    }
+    
+    if (gameMode === 'teacher') {
+        if (isOnline && otherPlayerModel && currentTarget === otherPlayerModel) {
+            catchOnlineStudent();
+        } else if (currentTarget && !currentTarget.caught) {
+            catchStudent(currentTarget);
+        } else if (isAtTeacherDesk && teacherNPC) {
+            teacherNPC.isResting = !teacherNPC.isResting;
+            if (teacherNPC.isResting) {
+                teacherNPC.restActivity = Math.random() > 0.5 ? 'snake' : 'phone';
+                showMessage('🎮 Играю в ' + (teacherNPC.restActivity === 'snake' ? 'змейку' : 'телефон'), '#f39c12');
+            } else {
+                showMessage('👨‍🏫 Встал из-за стола', '#3498db');
+            }
+        }
+    } else {
+        if (currentLocation === LOCATIONS.CLASSROOM && isAtMyDesk) {
+            if (playerAction === ACTIONS.COPY) {
+                setPlayerAction(ACTIONS.NONE);
+            } else {
+                setPlayerAction(ACTIONS.COPY);
+                beep(600, 0.08, 'sine', 0.05);
+            }
+        } else {
+            showMessage('❌ Нужно сесть за свою парту!', '#e74c3c');
+        }
+    }
+}
+
+function catchOnlineStudent() {
+    caughtCount++;
+    document.getElementById('mainText1').textContent = caughtCount;
+    showMessage('🎯 Поймал другого игрока!', '#2ecc71');
+    beep(800, 0.15, 'sine', 0.15);
+    sendGameEvent({ type: 'caught' });
+}
+
+function changeLocation(location, spawnPos, spawnYaw) {
+    currentLocation = location;
+    classroomObjects.visible = location === LOCATIONS.CLASSROOM;
+    corridorObjects.visible = location === LOCATIONS.CORRIDOR;
+    camera.position.copy(spawnPos);
+    yaw = spawnYaw;
+    pitch = 0;
+    document.getElementById('location-indicator').textContent = location === LOCATIONS.CLASSROOM ? '🏫 Класс' : '🚶 Коридор';
+    if (gameMode === 'student') setPlayerAction(ACTIONS.NONE);
+    beep(400, 0.1, 'sine', 0.1);
+}
+
+function handleEat() {
+    if (currentLocation !== LOCATIONS.CLASSROOM || !isAtMyDesk) {
+        showMessage('❌ Только за партой в классе!', '#e74c3c');
+        return;
+    }
+    if (playerAction === ACTIONS.EAT) setPlayerAction(ACTIONS.NONE);
+    else setPlayerAction(ACTIONS.EAT);
+}
+
+function handleYoutube() {
+    if (currentLocation !== LOCATIONS.CLASSROOM || !isAtMyDesk) {
+        showMessage('❌ Только за партой в классе!', '#e74c3c');
+        return;
+    }
+    if (playerAction === ACTIONS.YOUTUBE) setPlayerAction(ACTIONS.NONE);
+    else setPlayerAction(ACTIONS.YOUTUBE);
+}
+
+// ===== СТАРТ ИГРЫ =====
+function startGame(mode, online = false) {
+    gameMode = mode;
+    isOnline = online;
+    document.getElementById('menu').classList.add('hidden');
+    document.getElementById('online-menu').classList.add('hidden');
+    gameActive = true;
+    gameTime = GAME_TIME;
+    caughtCount = 0;
+    document.getElementById('timeText').textContent = GAME_TIME;
+    
+    students.length = 0;
+    if (otherPlayerModel) {
+        classroomObjects.remove(otherPlayerModel);
+        otherPlayerModel = null;
+    }
+    
+    isAtTeacherDesk = false;
+    isAtMyDesk = false;
+    setPlayerAction(ACTIONS.NONE);
+    currentLocation = LOCATIONS.CLASSROOM;
+    classroomObjects.visible = true;
+    corridorObjects.visible = false;
+    document.getElementById('location-indicator').textContent = '🏫 Класс';
+    
+    if (mode === 'teacher') initTeacherMode(online);
+    else initStudentMode(online);
+    
+    lastTime = performance.now();
+    requestAnimationFrame(gameLoop);
+}
+
+function initTeacherMode(online) {
+    document.getElementById('hud-role').textContent = '👨‍🏫 Учитель' + (online ? ' (онлайн)' : '');
+    document.getElementById('hud-extra').innerHTML = '🎮 Отдых: <span id="extraText">Нет</span>';
+    document.getElementById('target-hint').textContent = 'Enter — поймать!';
+    document.getElementById('hud-action').classList.add('hidden');
+    document.getElementById('action-hint').classList.remove('show');
+    
+    if (online) {
+        document.getElementById('hud-main').innerHTML = '🎯 Поймано: <span id="mainText1">0</span>';
+        otherPlayerModel = createOtherPlayerModel(false);
+        otherPlayerModel.position.set(MY_DESK_POS.x, 0, MY_DESK_POS.z);
+        otherPlayerModel.userData = { isOnlinePlayer: true, cheating: false, progress: 0, caught: false, action: 'none' };
+        createDesk(MY_DESK_POS.x, MY_DESK_POS.z, true);
+    } else {
+        document.getElementById('hud-main').innerHTML = '🎯 Поймано: <span id="mainText1">0</span> / <span id="mainText2">' + studentPositions.length + '</span>';
+        studentPositions.forEach((pos, i) => {
+            createDesk(pos.x, pos.z);
+            const s = createStudentModel(pos.x, pos.z - 0.5, studentNames[i]);
+            s.caught = false;
+            s.cheating = false;
+            s.progress = 0;
+            s.cheatingTimer = 0;
+            s.nextCheatTime = Math.random() * 4 + 4;
+            students.push(s);
+        });
+        createDesk(MY_DESK_POS.x, MY_DESK_POS.z, true);
+    }
+    
+    const tDesk = new THREE.Group();
+    const tTop = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.1, 1.2), new THREE.MeshStandardMaterial({ color: 0x5d4037 }));
+    tTop.position.y = 0.9;
+    tDesk.add(tTop);
+    const monitor = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.6, 0.05), new THREE.MeshStandardMaterial({ color: 0x2c3e50, emissive: 0x3498db, emissiveIntensity: 0.5 }));
+    monitor.position.set(0, 1.3, -0.3);
+    tDesk.add(monitor);
+    tDesk.position.set(TEACHER_DESK_POS.x, 0, TEACHER_DESK_POS.z);
+    classroomObjects.add(tDesk);
+    
+    teacherNPC = { isResting: false, restActivity: null };
+    
+    camera.position.set(0, 1.6, 8);
+    yaw = 0; pitch = 0;
+}
+
+function initStudentMode(online) {
+    document.getElementById('hud-role').textContent = '🎒 Ученик' + (online ? ' (онлайн)' : '');
+    document.getElementById('hud-main').innerHTML = '📝 Прогресс: <span id="mainText1">0</span>%';
+    document.getElementById('hud-extra').innerHTML = '⚠️ Подозрение: <span id="extraText">0</span>%';
+    document.getElementById('target-hint').textContent = 'Enter — списывать!';
+    document.getElementById('action-hint').classList.add('show');
+    
+    studentPositions.forEach((pos, i) => {
+        createDesk(pos.x, pos.z);
+        const s = createStudentModel(pos.x, pos.z - 0.5, studentNames[i]);
+        s.cheating = false;
+        s.progress = 0;
+        s.cheatingTimer = 0;
+        s.nextCheatTime = Math.random() * 4 + 4;
+        students.push(s);
+    });
+    
+    createDesk(MY_DESK_POS.x, MY_DESK_POS.z, true);
+    
+    if (online) {
+        otherPlayerModel = createOtherPlayerModel(true);
+        otherPlayerModel.position.set(0, 0, 5);
+        otherPlayerModel.userData = { isOnlinePlayer: true, action: 'none' };
+        teacherNPC = null;
+    } else {
+        const tModel = createStudentModel(0, 5, 'Учитель', 0x2c3e50);
+        tModel.body.scale.set(1.2, 1.2, 1.2);
+        tModel.head.scale.set(1.2, 1.2, 1.2);
+        teacherNPC = {
+            model: tModel,
+            state: 'walk',
+            waypointIdx: 0,
+            stateTimer: 0,
+            isResting: false,
+            restActivity: null,
+            restTimer: 0
+        };
+    }
+    
+    camera.position.set(MY_DESK_POS.x, 1.6, MY_DESK_POS.z + 0.7);
+    yaw = Math.PI;
+    pitch = -0.1;
+    
+    myProgress = 0;
+    mySuspicion = 0;
+    isAtMyDesk = true;
+    
+    showMessage(online ? '🌐 Онлайн! Ты ученик. Спиши домашку!' : '🪑 Ты за партой!', '#2ecc71');
+}
+
+// ===== AI УЧИТЕЛЯ =====
+const teacherWaypoints = [
+    { x: 0, z: 5, yaw: 0 },
+    { x: -6, z: 2, yaw: Math.PI/2 },
+    { x: 6, z: 2, yaw: -Math.PI/2 },
+    { x: -6, z: -2, yaw: Math.PI/2 },
+    { x: 6, z: -2, yaw: -Math.PI/2 },
+    { x: 0, z: -5, yaw: Math.PI }
+];
+
+// ===== ОБНОВЛЕНИЕ РЕЖИМА УЧИТЕЛЯ =====
+function updateTeacherMode(dt, now) {
+    raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+    currentTarget = null;
+    currentDoor = null;
+    let minDist = Infinity;
+    let minDoorDist = Infinity;
+    
+    doors.forEach(d => {
+        const intersects = raycaster.intersectObject(d.mesh, true);
+        if (intersects.length > 0 && intersects[0].distance < minDoorDist && intersects[0].distance < 3) {
+            minDoorDist = intersects[0].distance;
+            currentDoor = d;
+        }
+    });
+    
+    if (isOnline && otherPlayerModel) {
+        const intersects = raycaster.intersectObject(otherPlayerModel, true);
+        if (intersects.length > 0 && intersects[0].distance < 10 && intersects[0].distance < minDist) {
+            minDist = intersects[0].distance;
+            currentTarget = otherPlayerModel;
+        }
+    } else {
+        students.forEach(s => {
+            if (s.caught) return;
+            const intersects = raycaster.intersectObject(s.group, true);
+            if (intersects.length > 0 && intersects[0].distance < minDist && intersects[0].distance < 10) {
+                minDist = intersects[0].distance;
+                currentTarget = s;
+            }
+        });
+    }
+    
+    const distToTeacherDesk = camera.position.distanceTo(new THREE.Vector3(TEACHER_DESK_POS.x, 0, TEACHER_DESK_POS.z));
+    isAtTeacherDesk = distToTeacherDesk < 2;
+    
+    const crosshair = document.getElementById('crosshair');
+    const targetInfo = document.getElementById('target-info');
+    
+    if (currentDoor) {
+        crosshair.className = 'target door';
+        targetInfo.classList.add('show');
+        document.getElementById('target-name').textContent = currentDoor.label;
+        document.getElementById('target-progress').style.width = '100%';
+        document.getElementById('target-hint').textContent = 'Enter — войти';
+    } else if (currentTarget) {
+        if (currentTarget === otherPlayerModel) {
+            crosshair.className = 'target other-player';
+        } else {
+            crosshair.className = 'target';
+        }
+        targetInfo.classList.add('show');
+        const isOnlinePlayer = currentTarget === otherPlayerModel;
+        const cheating = isOnlinePlayer ? currentTarget.userData.cheating : currentTarget.cheating;
+        const progress = isOnlinePlayer ? currentTarget.userData.progress : currentTarget.progress;
+        const name = isOnlinePlayer ? '🌐 Друг' : currentTarget.name;
+        document.getElementById('target-name').textContent = (cheating ? '🔴 ' : '🟢 ') + name;
+        document.getElementById('target-progress').style.width = progress + '%';
+        document.getElementById('target-hint').textContent = 'Enter — поймать!';
+    } else if (isAtTeacherDesk) {
+        crosshair.className = '';
+        crosshair.style.borderColor = '#f39c12';
+        crosshair.style.boxShadow = '0 0 15px #f39c12';
+        targetInfo.classList.add('show');
+        document.getElementById('target-name').textContent = '🪑 Стол учителя';
+        document.getElementById('target-progress').style.width = '100%';
+        document.getElementById('target-hint').textContent = 'Enter — сесть';
+    } else {
+        crosshair.className = '';
+        crosshair.style.borderColor = '';
+        crosshair.style.boxShadow = '';
+        targetInfo.classList.remove('show');
+    }
+    
+    let cheatingCount = 0;
+    if (!isOnline) {
+        const isWatching = !teacherNPC.isResting;
+        students.forEach(s => {
+            if (s.caught) return;
+            const toStudent = new THREE.Vector3().subVectors(s.group.position, camera.position);
+            const dist = toStudent.length();
+            toStudent.normalize();
+            const lookDir = new THREE.Vector3(0, 0, -1).applyEuler(camera.rotation);
+            const dot = toStudent.dot(lookDir);
+            const isWatched = isWatching && dot > WATCH_DOT && dist < WATCH_DISTANCE;
+            
+            s.cheatingTimer += dt;
+            if (!s.cheating && s.cheatingTimer >= s.nextCheatTime && !isWatched) {
+                s.cheating = true;
+                s.cheatingTimer = 0;
+                s.nextCheatTime = Math.random() * 4 + 4;
+            }
+            
+            if (s.cheating) {
+                cheatingCount++;
+                if (isWatched) {
+                    s.cheating = false;
+                    s.notebook.visible = false;
+                    s.alertSphere.visible = false;
+                } else {
+                    s.notebook.visible = true;
+                    s.alertSphere.visible = true;
+                    s.alertSphere.material.color.setHex(Math.floor(now / 200) % 2 === 0 ? 0xe74c3c : 0xff6b6b);
+                    s.progress += dt * CHEAT_SPEED;
+                    if (s.progress >= 100) {
+                        s.progress = 100;
+                        s.cheating = false;
+                        s.notebook.visible = false;
+                        s.alertSphere.visible = false;
+                    }
+                }
+            } else {
+                s.notebook.visible = false;
+                s.alertSphere.visible = false;
+            }
+        });
+    } else {
+        if (otherPlayerModel && otherPlayerModel.userData.cheating) cheatingCount = 1;
+    }
+    
+    document.getElementById('extraText').textContent = teacherNPC && teacherNPC.isResting ? 
+        (teacherNPC.restActivity === 'snake' ? '🎮 Змейка' : '📱 Телефон') : 'Нет';
+    document.getElementById('mainText1').textContent = caughtCount;
+    
+    if (isOnline) return caughtCount >= 3;
+    return students.every(s => s.caught || s.progress >= 100) && caughtCount >= students.length * WIN_PERCENT;
+}
+
+// ===== ОБНОВЛЕНИЕ РЕЖИМА УЧЕНИКА =====
+function updateStudentMode(dt, now) {
+    if (isOnline && otherPlayerModel && remoteState) {
+        const targetPos = new THREE.Vector3(remoteState.x, remoteState.y - 1.6, remoteState.z);
+        otherPlayerModel.position.lerp(targetPos, 0.3);
+        otherPlayerModel.rotation.y = remoteState.yaw + Math.PI;
+        
+        if (remoteState.action) {
+            otherSandwich.visible = remoteState.action === 'eat';
+            otherPhone.visible = remoteState.action === 'youtube';
+            otherNotebook.visible = remoteState.action === 'copy';
+            otherPlayerModel.userData.action = remoteState.action;
+        }
+        if (remoteState.progress !== undefined) {
+            otherPlayerModel.userData.progress = remoteState.progress;
+        }
+        if (remoteState.cheating !== undefined) {
+            otherPlayerModel.userData.cheating = remoteState.cheating;
+        }
+    } else if (!isOnline && teacherNPC) {
+        teacherNPC.stateTimer -= dt;
+        if (teacherNPC.state === 'walk') {
+            const wp = teacherWaypoints[teacherNPC.waypointIdx];
+            const dx = wp.x - teacherNPC.model.group.position.x;
+            const dz = wp.z - teacherNPC.model.group.position.z;
+            const dist = Math.sqrt(dx*dx + dz*dz);
+            if (dist < 0.3) {
+                teacherNPC.state = 'watch';
+                teacherNPC.stateTimer = 2 + Math.random() * 2;
+                teacherNPC.model.group.rotation.y = wp.yaw;
+            } else {
+                const speed = 2 * dt;
+                teacherNPC.model.group.position.x += (dx/dist) * speed;
+                teacherNPC.model.group.position.z += (dz/dist) * speed;
+                teacherNPC.model.group.rotation.y = Math.atan2(-dx, -dz);
+            }
+        } else if (teacherNPC.state === 'watch') {
+            if (teacherNPC.stateTimer <= 0) {
+                teacherNPC.waypointIdx = (teacherNPC.waypointIdx + 1) % teacherWaypoints.length;
+                teacherNPC.state = 'walk';
+            }
+        }
+    }
+    
+    let teacherWatchingPlayer = false;
+    let teacherDistance = 999;
+    
+    if (isOnline && otherPlayerModel && remoteState) {
+        const teacherPos = otherPlayerModel.position;
+        const playerPos = camera.position;
+        const toPlayer = new THREE.Vector3().subVectors(playerPos, teacherPos);
+        teacherDistance = toPlayer.length();
+        toPlayer.normalize();
+        const teacherLook = new THREE.Vector3(-Math.sin(remoteState.yaw), 0, -Math.cos(remoteState.yaw));
+        const dot = toPlayer.dot(teacherLook);
+        teacherWatchingPlayer = dot > 0.9 && teacherDistance < WATCH_DISTANCE && remoteState.location === currentLocation;
+    } else if (!isOnline && teacherNPC && !teacherNPC.isResting) {
+        const teacherPos = teacherNPC.model.group.position;
+        const playerPos = camera.position;
+        const toPlayer = new THREE.Vector3().subVectors(playerPos, teacherPos);
+        teacherDistance = toPlayer.length();
+        toPlayer.normalize();
+        const teacherLook = new THREE.Vector3(-Math.sin(teacherNPC.model.group.rotation.y), 0, -Math.cos(teacherNPC.model.group.rotation.y));
+        const dot = toPlayer.dot(teacherLook);
+        teacherWatchingPlayer = dot > 0.9 && teacherDistance < 10;
+    }
+    
+    if (currentLocation === LOCATIONS.CLASSROOM) {
+        if (playerAction === ACTIONS.COPY) {
+            if (teacherWatchingPlayer) {
+                mySuspicion += dt * 25;
+                if (mySuspicion >= 100) return 'caught';
+            } else {
+                mySuspicion -= dt * 20;
+                if (mySuspicion < 0) mySuspicion = 0;
+                if (isAtMyDesk) {
+                    myProgress += dt * 8;
+                    if (myProgress >= 100) return 'won';
+                }
+            }
+        } else if (playerAction === ACTIONS.EAT) {
+            mySuspicion -= dt * 25;
+            if (mySuspicion < 0) mySuspicion = 0;
+        } else if (playerAction === ACTIONS.YOUTUBE) {
+            if (teacherWatchingPlayer && teacherDistance < 5) {
+                mySuspicion += dt * 30;
+                if (mySuspicion >= 100) return 'caught';
+            } else {
+                mySuspicion -= dt * 15;
+                if (mySuspicion < 0) mySuspicion = 0;
+            }
+        } else {
+            mySuspicion -= dt * 20;
+            if (mySuspicion < 0) mySuspicion = 0;
+        }
+    } else {
+        mySuspicion -= dt * 30;
+        if (mySuspicion < 0) mySuspicion = 0;
+    }
+    
+    const distToMyDesk = currentLocation === LOCATIONS.CLASSROOM ? 
+        camera.position.distanceTo(new THREE.Vector3(MY_DESK_POS.x, 0, MY_DESK_POS.z)) : 999;
+    const wasAtMyDesk = isAtMyDesk;
+    isAtMyDesk = distToMyDesk < 2;
+    if (!isAtMyDesk && wasAtMyDesk && playerAction !== ACTIONS.NONE) {
+        setPlayerAction(ACTIONS.NONE);
+    }
+    
+    raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+    currentDoor = null;
+    let minDoorDist = Infinity;
+    doors.forEach(d => {
+        const intersects = raycaster.intersectObject(d.mesh, true);
+        if (intersects.length > 0 && intersects[0].distance < minDoorDist && intersects[0].distance < 3) {
+            minDoorDist = intersects[0].distance;
+            currentDoor = d;
+        }
+    });
+    
+    const crosshair = document.getElementById('crosshair');
+    const targetInfo = document.getElementById('target-info');
+    
+    if (currentDoor) {
+        crosshair.className = 'target door';
+        targetInfo.classList.add('show');
+        document.getElementById('target-name').textContent = currentDoor.label;
+        document.getElementById('target-progress').style.width = '100%';
+        document.getElementById('target-hint').textContent = 'Enter — войти';
+    } else if (isAtMyDesk && currentLocation === LOCATIONS.CLASSROOM) {
+        crosshair.className = 'target my-desk';
+        targetInfo.classList.add('show');
+        document.getElementById('target-name').textContent = '🪑 Моё место';
+        document.getElementById('target-progress').style.width = myProgress + '%';
+    } else {
+        crosshair.className = '';
+        targetInfo.classList.remove('show');
+    }
+    
+    document.getElementById('mainText1').textContent = Math.floor(myProgress);
+    document.getElementById('extraText').textContent = Math.floor(mySuspicion);
+    
+    actionAnimTime += dt;
+    if (playerAction === ACTIONS.EAT) {
+        sandwich.position.y = -0.35 + Math.sin(actionAnimTime * 6) * 0.05;
+    } else if (playerAction === ACTIONS.YOUTUBE) {
+        const hue = (actionAnimTime * 0.2) % 1;
+        phone.children[1].material.color.setHSL(hue, 1, 0.5);
+    } else if (playerAction === ACTIONS.COPY) {
+        const pulse = (Math.sin(actionAnimTime * 4) + 1) / 2;
+        myNotebook.material.emissiveIntensity = 0.2 + pulse * 0.3;
+    }
+    
+    return null;
+}
+
+function catchStudent(student) {
+    student.caught = true;
+    student.cheating = false;
+    student.notebook.visible = false;
+    student.alertSphere.visible = false;
+    caughtCount++;
+    document.getElementById('mainText1').textContent = caughtCount;
+    showMessage('🎯 Поймал ' + student.name + '!', '#2ecc71');
+    student.body.material.color.setHex(0xe74c3c);
+    beep(800, 0.15, 'sine', 0.15);
+}
+
+// ===== ИГРОВОЙ ЦИКЛ =====
+function gameLoop(now) {
+    if (!gameActive) return;
+    const dt = Math.min((now - lastTime) / 1000, 0.1);
+    lastTime = now;
+    
+    gameTime -= dt;
+    document.getElementById('timeText').textContent = Math.ceil(gameTime);
+    
+    const speed = 4 * dt;
+    const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+    const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+    
+    if (keys['KeyW']) camera.position.addScaledVector(forward, speed);
+    if (keys['KeyS']) camera.position.addScaledVector(forward, -speed);
+    if (keys['KeyA']) camera.position.addScaledVector(right, -speed);
+    if (keys['KeyD']) camera.position.addScaledVector(right, speed);
+    
+    if (currentLocation === LOCATIONS.CLASSROOM) {
+        camera.position.x = Math.max(-9, Math.min(9, camera.position.x));
+        camera.position.z = Math.max(-7, Math.min(9, camera.position.z));
+    } else {
+        camera.position.x = Math.max(-3.5, Math.min(3.5, camera.position.x));
+        camera.position.z = Math.max(-14, Math.min(14, camera.position.z));
+    }
+    
+    if (keys['ArrowLeft'])  yaw += TURN_SPEED * dt;
+    if (keys['ArrowRight']) yaw -= TURN_SPEED * dt;
+    if (keys['ArrowUp'])    pitch += TURN_SPEED * dt;
+    if (keys['ArrowDown'])  pitch -= TURN_SPEED * dt;
+    pitch = Math.max(-Math.PI/2 + 0.1, Math.min(Math.PI/2 - 0.1, pitch));
+    
+    camera.rotation.order = 'YXZ';
+    camera.rotation.y = yaw;
+    camera.rotation.x = pitch;
+    
+    let result = null;
+    if (gameMode === 'teacher') result = updateTeacherMode(dt, now);
+    else result = updateStudentMode(dt, now);
+    
+    if (isOnline) {
+        sendState({
+            x: camera.position.x,
+            y: camera.position.y,
+            z: camera.position.z,
+            yaw: yaw,
+            pitch: pitch,
+            location: currentLocation,
+            action: playerAction,
+            progress: myProgress,
+            suspicion: mySuspicion,
+            cheating: playerAction === ACTIONS.COPY && isAtMyDesk
+        });
+    }
+    
+    if (gameTime <= 0) {
+        if (gameMode === 'teacher') return endGame(isOnline ? caughtCount >= 3 : caughtCount >= students.length * WIN_PERCENT);
+        else return endGame(myProgress >= 100);
+    }
+    if (result === 'caught' || result === 'won') return endGame(result === 'won');
+    if (result === true) return endGame(true);
+    
+    renderer.render(scene, camera);
+    requestAnimationFrame(gameLoop);
+}
+
+function endGame(won) {
+    gameActive = false;
+    setPlayerAction(ACTIONS.NONE);
+    document.exitPointerLock();
+    
+    if (isOnline) {
+        showMessage(won ? '🎉 ПОБЕДА!' : '💀 ПРОИГРЫШ', won ? '#2ecc71' : '#e74c3c');
+        setTimeout(() => {
+            if (socket) socket.close();
+            hideOnlineMenu();
+        }, 3000);
+        return;
+    }
+    
+    const menu = document.getElementById('menu');
+    menu.classList.remove('hidden');
+    
+    if (gameMode === 'teacher') {
+        const needed = Math.ceil(students.length * WIN_PERCENT);
+        menu.querySelector('h1').textContent = won ? '🎉 УРОК ОКОНЧЕН!' : '💀 ПРОВАЛ!';
+        menu.querySelector('p').textContent = won 
+            ? `Поймано ${caughtCount} из ${students.length}. Отличная работа!`
+            : `Поймано ${caughtCount}. Нужно было ${needed}.`;
+    } else {
+        menu.querySelector('h1').textContent = won ? '🎉 ДОМАШКА СДЕЛАНА!' : '💀 ПОЙМАЛИ!';
+        menu.querySelector('p').textContent = won 
+            ? `Списано ${Math.floor(myProgress)}%!`
+            : `Подозрение: ${Math.floor(mySuspicion)}%. Двойка!`;
+    }
+}
+
+window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
